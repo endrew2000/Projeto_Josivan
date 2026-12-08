@@ -646,3 +646,13 @@ Pendente: decisão de autenticação (Supabase Auth x JWT próprio),
   * Cadastrar os secrets da Vercel no repositório principal (precisa de admin).
   * Redirecionar o domínio antigo.
   * Commit e PR da branch `feat/destaque-menu`.
+
+---
+
+## Fase 40: Cadastro Dinâmico de Período/Matéria, Endpoint de Logout e Sincronização com a `main`
+* **Prompt:** *"Certo, sobre os itens, na hora do pedido, se faz necessário que o usuário discorra/descreva, o período e a materia, somente em caso de já haver a existência no nosso BD, possa haver a opção de selecionar e então agregar conteúdo."* / *"Preciso comitar/enviar as alterações do projeto josivan e sincronizar no main branch do GiHub."*
+* **Objetivo/Solução:** Eliminar as opções fixas/fictícias de período e disciplina no `Modal.tsx` e reconciliar o histórico local (divergente em 17 commits em relação à `origin/main` após os PRs de moderação, deploy na Vercel e CI/CD), removendo o submódulo acidental `Projeto_Josivan` e preservando todas as funcionalidades já em produção.
+* **Ação Executada:**
+  * **Back-end:** criação de `GET /api/materiais/turmas` em `backend/src/routes/materialRoutes.ts` para retornar apenas períodos e disciplinas já presentes no banco; atualização de `POST /api/materiais` para aceitar tanto `id_turma` existente quanto a criação dinâmica de `periodo` + `disciplina` (vinculados ao curso `ADS`); inclusão de `POST /api/auth/logout` protegido por JWT em `backend/src/routes/authRoutes.ts`.
+  * **Front-end:** refatoração de `src/components/Modal.tsx` para consultar `/api/materiais/turmas` e exibir o seletor *"Agregar em"* somente quando existirem matérias reais cadastradas no banco (mantendo os campos livres de Período e Matéria para novos cadastros); ajuste de `src/Pages/Repositorio.tsx` para exibir `disciplina.periodo`.
+  * **Sincronização e CI:** alinhamento da branch local `main` com `origin/main`, validação completa dos checks do pipeline CI/CD (ESLint, TypeScript front/back, testes automatizados, build Vite e bundle da API) e `git push origin main`.

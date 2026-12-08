@@ -1,4 +1,4 @@
-import { useState, FormEvent, ChangeEvent } from 'react';
+import { useState, useEffect, FormEvent, ChangeEvent } from 'react';
 import { URL_BASE_API, obterToken } from '../services/api';
 
 interface ModalProps {
@@ -6,14 +6,47 @@ interface ModalProps {
   aoEnviarComSucesso?: () => void;
 }
 
+interface TurmaExistente {
+  id_turma: number;
+  periodo: string;
+  disciplina: string;
+}
+
 export function Modal({ fecharModal, aoEnviarComSucesso }: ModalProps) {
   const [titulo, setTitulo] = useState('');
   const [descricao, setDescricao] = useState('');
   const [tipoMaterial, setTipoMaterial] = useState('PDF');
-  const [idTurma, setIdTurma] = useState('4');
+
+  // Lista de matérias/períodos que já existem no BD
+  const [turmasExistentes, setTurmasExistentes] = useState<TurmaExistente[]>([]);
+  // 'nova' = usuário descreve período e matéria; ou id_turma existente para agregar conteúdo
+  const [modoTurma, setModoTurma] = useState<string>('nova');
+  const [periodo, setPeriodo] = useState('');
+  const [disciplina, setDisciplina] = useState('');
+
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [mensagemErro, setMensagemErro] = useState('');
   const [enviando, setEnviando] = useState(false);
+
+  useEffect(() => {
+    async function carregarTurmasExistentes() {
+      try {
+        const resposta = await fetch(`${URL_BASE_API}/materiais/turmas`);
+        if (resposta.ok) {
+          const dados: TurmaExistente[] = await resposta.json();
+          setTurmasExistentes(dados);
+          if (dados.length > 0) {
+            setModoTurma(String(dados[0].id_turma));
+          } else {
+            setModoTurma('nova');
+          }
+        }
+      } catch {
+        setModoTurma('nova');
+      }
+    }
+    carregarTurmasExistentes();
+  }, []);
 
   function selecionarArquivo(evento: ChangeEvent<HTMLInputElement>) {
     const arquivoEscolhido = evento.target.files?.[0] || null;
@@ -29,6 +62,11 @@ export function Modal({ fecharModal, aoEnviarComSucesso }: ModalProps) {
       return;
     }
 
+    if (modoTurma === 'nova' && (!periodo.trim() || !disciplina.trim())) {
+      setMensagemErro('Informe o período e a matéria/disciplina.');
+      return;
+    }
+
     const token = obterToken();
     if (!token) {
       setMensagemErro('Sessão expirada. Faça login novamente.');
@@ -39,7 +77,14 @@ export function Modal({ fecharModal, aoEnviarComSucesso }: ModalProps) {
     corpoFormulario.append('titulo', titulo);
     corpoFormulario.append('descricao', descricao);
     corpoFormulario.append('tipo_material', tipoMaterial);
-    corpoFormulario.append('id_turma', idTurma);
+
+    if (modoTurma !== 'nova') {
+      corpoFormulario.append('id_turma', modoTurma);
+    } else {
+      corpoFormulario.append('periodo', periodo.trim());
+      corpoFormulario.append('disciplina', disciplina.trim());
+    }
+
     corpoFormulario.append('arquivo', arquivo);
 
     setEnviando(true);
@@ -113,26 +158,59 @@ export function Modal({ fecharModal, aoEnviarComSucesso }: ModalProps) {
             required
           />
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="flex flex-col gap-3">
             <select
               value={tipoMaterial}
               onChange={(e) => setTipoMaterial(e.target.value)}
-              className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
             >
               <option value="PDF">Formato: PDF</option>
               <option value="TXT">Formato: TXT</option>
               <option value="IMAGEM">Formato: Imagem (JPG/PNG)</option>
             </select>
 
-            <select
-              value={idTurma}
-              onChange={(e) => setIdTurma(e.target.value)}
-              className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
-            >
-              <option value="4">1º Período — Lógica de Programação</option>
-              <option value="5">2º Período — Banco de Dados</option>
-              <option value="6">3º Período — Programação Web</option>
-            </select>
+            {/* Somente exibe a opção de selecionar se já houver matérias/períodos cadastrados no BD */}
+            {turmasExistentes.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-semibold text-gray-600">
+                  Matéria / Período cadastrado no banco:
+                </label>
+                <select
+                  value={modoTurma}
+                  onChange={(e) => setModoTurma(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                >
+                  {turmasExistentes.map((t) => (
+                    <option key={t.id_turma} value={String(t.id_turma)}>
+                      Agregar em: {t.periodo} — {t.disciplina}
+                    </option>
+                  ))}
+                  <option value="nova">+ Descrever novo período e matéria...</option>
+                </select>
+              </div>
+            )}
+
+            {/* Campos para o usuário descrever o período e a matéria quando ainda não existe no BD */}
+            {(turmasExistentes.length === 0 || modoTurma === 'nova') && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  value={periodo}
+                  onChange={(e) => setPeriodo(e.target.value)}
+                  placeholder="Período (Ex: 1º Período)"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                  required
+                />
+                <input
+                  type="text"
+                  value={disciplina}
+                  onChange={(e) => setDisciplina(e.target.value)}
+                  placeholder="Matéria / Disciplina (Ex: POO)"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                  required
+                />
+              </div>
+            )}
           </div>
 
           <label className="bg-gray-50 border-2 border-dashed border-gray-300 rounded-xl p-6 flex flex-col items-center justify-center gap-2 hover:bg-gray-100 transition-colors cursor-pointer">

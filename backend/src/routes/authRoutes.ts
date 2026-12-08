@@ -152,4 +152,12 @@ router.get('/eu', verificarToken, async (req: RequisicaoAutenticada, res: Respon
   }
 });
 
+// POST /api/auth/logout — Valida o token ativo e confirma o encerramento da sessão
+router.post('/logout', verificarToken, (req: RequisicaoAutenticada, res: Response) => {
+  return res.status(200).json({
+    mensagem: 'Sessão encerrada com sucesso.',
+    usuario: req.usuario,
+  });
+});
+
 export default router;

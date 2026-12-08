@@ -16,7 +16,7 @@ interface MaterialAPI {
   url_download?: string | null;
   turma?: {
     semestre?: number;
-    disciplina?: { nome?: string };
+    disciplina?: { nome?: string; periodo?: number };
   };
 }
 
@@ -107,7 +107,13 @@ export function Repositorio() {
                 titulo={item.titulo}
                 assunto={item.descricao}
                 disciplina={item.turma?.disciplina?.nome || 'ADS Geral'}
-                periodo={item.turma?.semestre ? `${item.turma.semestre}º período` : 'Geral'}
+                periodo={
+                  item.turma?.disciplina?.periodo
+                    ? `${item.turma.disciplina.periodo}º período`
+                    : item.turma?.semestre
+                      ? `${item.turma.semestre}º período`
+                      : 'Geral'
+                }
                 formato={item.tipo_material}
                 urlDownload={item.url_download}
               />

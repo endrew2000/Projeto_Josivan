@@ -27,7 +27,7 @@ const CAMPOS_MATERIAL = `
   material_turma (
     turma (
       semestre,
-      disciplina ( nome )
+      disciplina ( nome, periodo )
     )
   ),
   arquivo (
@@ -74,6 +74,43 @@ function gerarNomeUnicoArquivo(nomeOriginal: string): string {
   return `${Date.now()}-${nomeSanitizado}`;
 }
 
+// 0. GET /api/materiais/turmas — Retorna apenas os períodos/matérias já existentes no BD
+router.get('/turmas', async (_req: Request, res: Response) => {
+  if (!supabase) {
+    return res.status(503).json({ erro: 'Banco de dados ainda não configurado no .env.' });
+  }
+
+  const { data, error } = await supabase
+    .from('material_turma')
+    .select(`
+      id_turma,
+      turma (
+        id_turma,
+        semestre,
+        disciplina ( nome, periodo )
+      )
+    `);
+
+  if (error) {
+    return res.status(400).json({ erro: error.message });
+  }
+
+  const mapaUnico = new Map<number, { id_turma: number; periodo: string; disciplina: string }>();
+  for (const item of (data as any[]) || []) {
+    const t = item.turma;
+    if (t && t.id_turma && !mapaUnico.has(t.id_turma)) {
+      const numeroPeriodo = t.disciplina?.periodo ?? t.semestre;
+      mapaUnico.set(t.id_turma, {
+        id_turma: t.id_turma,
+        periodo: numeroPeriodo ? `${numeroPeriodo}º Período` : 'Geral',
+        disciplina: t.disciplina?.nome || 'Disciplina',
+      });
+    }
+  }
+
+  return res.status(200).json(Array.from(mapaUnico.values()));
+});
+
 // 1. GET /api/materiais — Lista materiais aprovados com links assinados temporários
 router.get('/', async (req: Request, res: Response) => {
   if (!supabase) {
@@ -113,12 +150,17 @@ router.post(
   verificarToken,
   uploadArquivo.single('arquivo'),
   async (req: RequisicaoAutenticada, res: Response) => {
-    const { titulo, descricao, tipo_material, id_turma } = req.body;
+    const { titulo, descricao, tipo_material, id_turma, periodo, disciplina } = req.body;
     const arquivoEnviado = req.file;
 
-    if (!titulo || !descricao || !id_turma || !arquivoEnviado) {
+    const temTurmaExistente = Boolean(id_turma && String(id_turma).trim());
+    const temNovaMateria = Boolean(
+      periodo && String(periodo).trim() && disciplina && String(disciplina).trim()
+    );
+
+    if (!titulo || !descricao || (!temTurmaExistente && !temNovaMateria) || !arquivoEnviado) {
       return res.status(400).json({
-        erro: 'Título, assunto/descrição, turma e arquivo são obrigatórios.',
+        erro: 'Título, assunto/descrição, período/matéria e arquivo são obrigatórios.',
       });
     }
 
@@ -159,10 +201,64 @@ router.post(
     }
 
     // Passo C: Vincula o material à turma na tabela associativa 'material_turma'
+    let idTurmaFinal = temTurmaExistente ? Number(id_turma) : null;
+
+    if (!idTurmaFinal && temNovaMateria) {
+      const nomeDisciplina = String(disciplina).trim();
+      const periodoExtraido = parseInt(String(periodo).replace(/\D/g, ''), 10) || 1;
+      const numeroPeriodo = Math.min(12, Math.max(1, periodoExtraido));
+      const codigoDisciplina = `ADS-${nomeDisciplina
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-zA-Z0-9]/g, '')
+        .slice(0, 12)
+        .toUpperCase()}-${numeroPeriodo}`;
+
+      const { data: cursoAds } = await supabase
+        .from('curso')
+        .select('id_curso')
+        .eq('codigo', 'ADS')
+        .single();
+
+      const { data: discCriada } = await supabase
+        .from('disciplina')
+        .upsert(
+          [{ nome: nomeDisciplina, codigo: codigoDisciplina, periodo: numeroPeriodo }],
+          { onConflict: 'codigo' }
+        )
+        .select('id_disciplina')
+        .single();
+
+      if (cursoAds && discCriada) {
+        const { data: turmaCriada } = await supabase
+          .from('turma')
+          .upsert(
+            [
+              {
+                id_curso: cursoAds.id_curso,
+                id_disciplina: discCriada.id_disciplina,
+                nome_turma: `${codigoDisciplina}-2026.2`,
+                ano: 2026,
+                semestre: numeroPeriodo % 2 === 0 ? 2 : 1,
+              },
+            ],
+            { onConflict: 'id_curso,id_disciplina,nome_turma,ano,semestre' }
+          )
+          .select('id_turma')
+          .single();
+
+        idTurmaFinal = turmaCriada?.id_turma || null;
+      }
+    }
+
+    if (!idTurmaFinal) {
+      return res.status(400).json({ erro: 'Não foi possível identificar ou criar a turma informada.' });
+    }
+
     const { error: erroTurma } = await supabase.from('material_turma').insert([
       {
         id_material: materialCriado.id_material,
-        id_turma: Number(id_turma),
+        id_turma: idTurmaFinal,
       },
     ]);
 
